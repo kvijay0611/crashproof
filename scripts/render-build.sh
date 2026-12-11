@@ -17,5 +17,6 @@ nvm install 22
 nvm use 22
 
 cd frontend
-npm ci
+# Render sets NODE_ENV=production, which would skip @types/* and vite.
+npm ci --include=dev
 npm run build
