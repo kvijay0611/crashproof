@@ -7,7 +7,7 @@ export function ActivityLog() {
   const letters = snapshot?.dead_letters ?? []
 
   return (
-    <section className="panel mt-4 p-4">
+    <section className="panel p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-base font-medium">Event log</h2>
         <span className="kicker">{letters.length} dead letter{letters.length === 1 ? "" : "s"}</span>

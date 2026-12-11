@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react"
-import { createJob, fetchJob, fetchSnapshot, killWorker, replayJob } from "./api"
+import {
+  clearHistory,
+  createJob,
+  fetchJob,
+  fetchSnapshot,
+  killWorker,
+  replayJob,
+  spawnWorker,
+} from "./api"
 import { ActivityLog } from "./components/ActivityLog"
 import { Header } from "./components/Header"
 import { Inspector } from "./components/Inspector"
@@ -29,6 +37,8 @@ export function App() {
   const [theme, setTheme] = useState<"dark" | "light">(initialTheme)
   const [starting, setStarting] = useState(false)
   const [killing, setKilling] = useState<string | null>(null)
+  const [spawning, setSpawning] = useState<string | null>(null)
+  const [clearing, setClearing] = useState(false)
   const [replaying, setReplaying] = useState(false)
 
   useEffect(() => {
@@ -100,6 +110,14 @@ export function App() {
     window.history.replaceState({}, "", url)
   }
 
+  function clearSelection() {
+    setSelectedId(null)
+    setDetail(null)
+    const url = new URL(window.location.href)
+    url.searchParams.delete("job")
+    window.history.replaceState({}, "", url)
+  }
+
   const selectedStep = (() => {
     if (!selectedId) return 1
     const chosen = stepByJob[selectedId]
@@ -152,6 +170,33 @@ export function App() {
     }
   }
 
+  async function onSpawn(id: string) {
+    setError(null)
+    setSpawning(id)
+    try {
+      await spawnWorker(id)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not spawn the worker")
+    } finally {
+      setSpawning(null)
+    }
+  }
+
+  async function clearJobs() {
+    setError(null)
+    setClearing(true)
+    try {
+      await clearHistory()
+      clearSelection()
+      const next = await fetchSnapshot()
+      setSnapshot(next)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not clear history")
+    } finally {
+      setClearing(false)
+    }
+  }
+
   async function replay(fromStep: number, instructions: string) {
     if (!selectedId) return
     setError(null)
@@ -183,6 +228,10 @@ export function App() {
     starting,
     onKill,
     killing,
+    onSpawn,
+    spawning,
+    clearJobs,
+    clearing,
     replay,
     replaying,
   }
@@ -191,7 +240,7 @@ export function App() {
     <DashboardContext.Provider value={value}>
       <div className="app-shell">
         <Header />
-        <main className="mx-auto max-w-[1180px] px-4 py-4 md:px-6 md:py-6">
+        <main className="mx-auto w-full max-w-[1600px] px-4 py-4 md:px-6 md:py-6 xl:px-8">
           {error ? (
             <div className="mb-4 flex items-start justify-between gap-3 border border-[var(--danger)] px-3 py-2 text-sm" role="alert">
               <p>{error}</p>
@@ -200,20 +249,22 @@ export function App() {
               </button>
             </div>
           ) : null}
-          <div className="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]">
             <div className="grid min-w-0 gap-4 overflow-x-hidden">
               <Launcher />
-              <WorkersPanel />
             </div>
             <div className="min-w-0">
               <Pipeline />
             </div>
           </div>
-          <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
-            <Inspector />
+          <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
+            <WorkersPanel />
             <ReportView />
           </div>
-          <ActivityLog />
+          <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
+            <Inspector />
+            <ActivityLog />
+          </div>
           <p className="kicker mt-4">SQLite WAL · two workers · checkpoint after every step · demo sources are synthetic</p>
         </main>
       </div>

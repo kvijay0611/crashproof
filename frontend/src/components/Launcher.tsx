@@ -92,7 +92,7 @@ export function Launcher() {
         </div>
         <div className="grid gap-2">
           <div className="grid gap-1">
-            <span className="kicker">Step cap</span>
+            <span className="kicker">Step cap · stop after this many steps</span>
             <div className="flex gap-1">
               {[1, 2, 3, 4].map((count) => (
                 <button
@@ -106,6 +106,9 @@ export function Launcher() {
                 </button>
               ))}
             </div>
+            <p className="text-sm text-[var(--muted)]">
+              Cap 2 runs only Search and Read. Cap 4 runs the full research pipeline.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="grid gap-1">

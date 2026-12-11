@@ -7,32 +7,49 @@ function isSummary(job: JobSummary | JobDetail): job is JobSummary {
 }
 
 export function Pipeline() {
-  const { snapshot, selectedId, selectedJob, detail, selectJob, selectedStep, setSelectedStep } = useDashboard()
+  const {
+    snapshot,
+    selectedId,
+    selectedJob,
+    detail,
+    selectJob,
+    selectedStep,
+    setSelectedStep,
+    clearJobs,
+    clearing,
+  } = useDashboard()
   const jobs = snapshot?.jobs ?? []
   const now = snapshot?.server_now ?? Date.now() / 1000
   const job: JobSummary | JobDetail | null = selectedJob ?? (detail?.id === selectedId ? detail : null)
 
   return (
     <section className="panel min-w-0 overflow-hidden">
-      <div className="flex w-full min-w-0 gap-2 overflow-x-auto border-b border-[var(--line)] p-3">
-        {jobs.length === 0 ? (
-          <p className="kicker">No jobs yet</p>
-        ) : (
-          jobs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="job-pill"
-              aria-pressed={item.id === selectedId}
-              onClick={() => selectJob(item.id)}
-            >
-              <span className="status" data-status={item.status}>
-                {statusLabel(item.status)}
-              </span>
-              <span className="mt-1 block truncate text-sm">{item.topic}</span>
-            </button>
-          ))
-        )}
+      <div className="flex w-full min-w-0 items-center gap-2 border-b border-[var(--line)] p-3">
+        <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
+          {jobs.length === 0 ? (
+            <p className="kicker">No jobs yet</p>
+          ) : (
+            jobs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="job-pill"
+                aria-pressed={item.id === selectedId}
+                onClick={() => selectJob(item.id)}
+              >
+                <span className="status" data-status={item.status}>
+                  {statusLabel(item.status)}
+                </span>
+                <span className="mt-1 block truncate text-sm">{item.topic}</span>
+              </button>
+            ))
+          )}
+        </div>
+        {jobs.length > 0 ? (
+          <button type="button" className="btn shrink-0" disabled={clearing} onClick={() => void clearJobs()}>
+            {clearing ? "Clearing" : "Clear history"}
+          </button>
+        ) : null}
       </div>
       {!job ? (
         <div className="p-5">
@@ -53,7 +70,7 @@ export function Pipeline() {
           <div className="flex flex-wrap items-start justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="kicker">
-                {job.mode} · cap {job.max_steps} · {job.id.slice(0, 8)}
+                {job.mode} · step cap {job.max_steps} of 4
               </p>
               <h2 className="mt-1 text-lg font-medium leading-snug">{job.topic}</h2>
               <div className="mt-2 flex flex-wrap items-center gap-2">

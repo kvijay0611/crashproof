@@ -44,3 +44,11 @@ export function replayJob(id: string, fromStep: number, instructions: string): P
 export function killWorker(id: string): Promise<{ signal: string; pid: number; lease_seconds: number }> {
   return request(`/api/workers/${id}/kill`, { method: "POST" })
 }
+
+export function spawnWorker(id: string): Promise<{ worker_id: string; pid: number | null; reason: string }> {
+  return request(`/api/workers/${id}/spawn`, { method: "POST" })
+}
+
+export function clearHistory(): Promise<{ deleted: number }> {
+  return request("/api/history/clear", { method: "POST" })
+}

@@ -113,6 +113,44 @@ def list_dead_letters(settings: Settings, limit: int = 20) -> list[dict[str, Any
     return items
 
 
+def clear_history(settings: Settings) -> dict[str, int]:
+    """Delete finished and queued jobs. Live running jobs are left alone."""
+    init_db(settings)
+    now = clock.now()
+    with connection(settings) as conn:
+        with transaction(conn):
+            rows = conn.execute(
+                """
+                SELECT id FROM jobs
+                WHERE status IN ('pending', 'completed', 'halted', 'dead_letter')
+                """
+            ).fetchall()
+            ids = [row["id"] for row in rows]
+            if not ids:
+                return {"deleted": 0}
+            placeholders = ",".join("?" for _ in ids)
+            conn.execute(f"DELETE FROM steps WHERE job_id IN ({placeholders})", ids)
+            conn.execute(f"DELETE FROM dead_letters WHERE job_id IN ({placeholders})", ids)
+            conn.execute(f"DELETE FROM events WHERE job_id IN ({placeholders})", ids)
+            conn.execute(f"DELETE FROM jobs WHERE id IN ({placeholders})", ids)
+            conn.execute(
+                """
+                INSERT INTO events (job_id, worker_id, kind, message, created_at)
+                VALUES (NULL, NULL, 'history.cleared', ?, ?)
+                """,
+                (f"Cleared {len(ids)} job(s) from history", now),
+            )
+            conn.execute(
+                """
+                UPDATE workers
+                SET current_job_id = NULL, current_step = NULL
+                WHERE current_job_id IN ({placeholders})
+                """.format(placeholders=placeholders),
+                ids,
+            )
+    return {"deleted": len(ids)}
+
+
 def claim_job(
     settings: Settings,
     worker_id: str,

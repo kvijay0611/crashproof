@@ -118,10 +118,20 @@ class Supervisor:
                 conn.execute(
                     """
                     UPDATE workers
-                    SET status = 'killed', killed_at = ?
+                    SET status = 'killed', killed_at = ?, pid = NULL,
+                        current_job_id = NULL, current_step = NULL
                     WHERE id = ?
                     """,
                     (now, worker_id),
+                )
+                # Drop the lease immediately so a live backup can reclaim without waiting.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET lease_expires_at = ?
+                    WHERE worker_id = ? AND status = 'running'
+                    """,
+                    (now - 1, worker_id),
                 )
                 conn.execute(
                     """
@@ -130,7 +140,7 @@ class Supervisor:
                     """,
                     (
                         worker_id,
-                        f"SIGKILL sent to {worker_id} (pid {pid}). Lease expires in {self.settings.lease_seconds:.0f}s.",
+                        f"SIGKILL sent to {worker_id} (pid {pid}). Waiting for Spawn, or a live backup worker.",
                         now,
                     ),
                 )
@@ -139,7 +149,25 @@ class Supervisor:
             "worker_id": worker_id,
             "pid": pid,
             "signal": "SIGKILL",
-            "lease_seconds": self.settings.lease_seconds,
+            "lease_seconds": 0,
+        }
+
+    def spawn_now(self, worker_id: str) -> dict:
+        """Start a worker that was killed or exited. Used from the dashboard Spawn button."""
+        allowed = {f"worker-{index}" for index in range(1, self.settings.worker_count + 1)}
+        if worker_id not in allowed:
+            raise KeyError(worker_id)
+        with self._lock:
+            proc = self.procs.get(worker_id)
+            if proc is not None and proc.poll() is None:
+                raise WorkerUnavailable(f"{worker_id} is already running")
+        self.spawn(worker_id, reason="manual")
+        with self._lock:
+            started = self.procs.get(worker_id)
+        return {
+            "worker_id": worker_id,
+            "pid": started.pid if started is not None else None,
+            "reason": "manual",
         }
 
     def stop(self) -> None:
@@ -174,6 +202,14 @@ class Supervisor:
                 self._note_exit(worker_id, proc.returncode)
                 if self._stop.is_set():
                     return
+                # Intentional Kill Worker waits for a manual Spawn click.
+                with connection(self.settings) as conn:
+                    row = conn.execute(
+                        "SELECT status FROM workers WHERE id = ?",
+                        (worker_id,),
+                    ).fetchone()
+                if row is not None and row["status"] == "killed":
+                    continue
                 self._pace_respawn(worker_id)
                 if self._stop.is_set():
                     return

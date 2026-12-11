@@ -18,6 +18,10 @@ export interface DashboardValue {
   starting: boolean
   onKill: (id: string) => Promise<void>
   killing: string | null
+  onSpawn: (id: string) => Promise<void>
+  spawning: string | null
+  clearJobs: () => Promise<void>
+  clearing: boolean
   replay: (fromStep: number, instructions: string) => Promise<void>
   replaying: boolean
 }

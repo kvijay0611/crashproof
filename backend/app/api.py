@@ -7,7 +7,15 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from app.engine import build_snapshot, create_job, list_dead_letters, list_events, public_job_detail, replay_job
+from app.engine import (
+    build_snapshot,
+    clear_history,
+    create_job,
+    list_dead_letters,
+    list_events,
+    public_job_detail,
+    replay_job,
+)
 from app.errors import JobBusy, WorkerUnavailable
 from app.schemas import CreateJobRequest, ReplayRequest
 from app.security import enforce_rate_limit
@@ -133,3 +141,23 @@ def kill_worker(worker_id: str, request: Request, _: None = Depends(enforce_rate
         raise HTTPException(status_code=404, detail="Worker not found") from None
     except WorkerUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.post("/workers/{worker_id}/spawn")
+def spawn_worker(worker_id: str, request: Request, _: None = Depends(enforce_rate_limit)) -> dict:
+    if not re.fullmatch(r"worker-\d+", worker_id):
+        raise HTTPException(status_code=404, detail="Worker not found")
+    supervisor = request.app.state.supervisor
+    if supervisor is None:
+        raise HTTPException(status_code=503, detail="Workers are not running in this process.")
+    try:
+        return supervisor.spawn_now(worker_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Worker not found") from None
+    except WorkerUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.post("/history/clear")
+def clear_job_history(request: Request, _: None = Depends(enforce_rate_limit)) -> dict:
+    return clear_history(_settings(request))

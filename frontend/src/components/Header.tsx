@@ -5,7 +5,7 @@ export function Header() {
   const live = snapshot?.meta.live_available
   return (
     <header className="border-b border-[var(--line)]">
-      <div className="mx-auto flex max-w-[1180px] flex-wrap items-end justify-between gap-4 px-4 py-5 md:px-6">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-end justify-between gap-4 px-4 py-5 md:px-6 xl:px-8">
         <div>
           <p className="kicker">CP-04 · durable research runner</p>
           <h1 className="mt-1 font-serif text-[2rem] italic leading-none tracking-tight">Crashproof</h1>

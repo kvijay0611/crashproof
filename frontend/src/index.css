@@ -154,11 +154,10 @@ p {
   filter: brightness(1.08);
 }
 
-.kill {
+.kill,
+.spawn {
   width: 100%;
   margin-top: 0.75rem;
-  border: 1px solid var(--danger);
-  color: var(--danger);
   background: transparent;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -169,12 +168,28 @@ p {
   transition: background 140ms ease, color 140ms ease;
 }
 
+.kill {
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
 .kill:hover:not(:disabled) {
   background: var(--danger);
   color: var(--bg);
 }
 
-.kill:disabled {
+.spawn {
+  border: 1px solid var(--signal);
+  color: var(--signal);
+}
+
+.spawn:hover:not(:disabled) {
+  background: var(--signal);
+  color: var(--bg);
+}
+
+.kill:disabled,
+.spawn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
