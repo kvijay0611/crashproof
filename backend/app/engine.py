@@ -32,10 +32,13 @@ def create_job(
     max_steps: int,
     token_budget: int,
     cost_budget_micro_usd: int,
+    steps: list[tuple[int, str]] | None = None,
+    config: dict | None = None,
 ) -> dict[str, Any]:
     init_db(settings)
     job_id = str(uuid.uuid4())
     created = clock.now()
+    step_rows = steps if steps is not None else [(int(step["index"]), str(step["name"])) for step in STEP_DEFS]
     with connection(settings) as conn:
         with transaction(conn):
             conn.execute(
@@ -43,7 +46,7 @@ def create_job(
                 INSERT INTO jobs (
                     id, topic, mode, status, max_steps, token_budget, cost_budget_micro_usd,
                     max_attempts, config_json, created_at, updated_at
-                ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, '{}', ?, ?)
+                ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
@@ -53,17 +56,18 @@ def create_job(
                     token_budget,
                     cost_budget_micro_usd,
                     settings.max_attempts,
+                    json.dumps(config or {}),
                     created,
                     created,
                 ),
             )
-            for step in STEP_DEFS:
+            for index, name in step_rows:
                 conn.execute(
                     """
                     INSERT INTO steps (job_id, step_index, name, status)
                     VALUES (?, ?, ?, 'pending')
                     """,
-                    (job_id, int(step["index"]), str(step["name"])),
+                    (job_id, index, name),
                 )
             _event(conn, job_id, None, "job.created", f"Queued “{topic[:80]}” ({mode})")
     return get_job(settings, job_id)
@@ -109,7 +113,13 @@ def list_dead_letters(settings: Settings, limit: int = 20) -> list[dict[str, Any
     return items
 
 
-def claim_job(settings: Settings, worker_id: str, pid: int) -> dict[str, Any] | None:
+def claim_job(
+    settings: Settings,
+    worker_id: str,
+    pid: int,
+    *,
+    only_id: str | None = None,
+) -> dict[str, Any] | None:
     """Atomically take the oldest job whose lease is free."""
     init_db(settings)
     now = clock.now()
@@ -117,16 +127,17 @@ def claim_job(settings: Settings, worker_id: str, pid: int) -> dict[str, Any] | 
     with connection(settings) as conn:
         try:
             with transaction(conn):
-                row = conn.execute(
-                    """
+                query = """
                     SELECT * FROM jobs
                     WHERE status IN ('pending', 'running')
                       AND (lease_expires_at IS NULL OR lease_expires_at < ?)
-                    ORDER BY created_at
-                    LIMIT 1
-                    """,
-                    (now,),
-                ).fetchone()
+                """
+                params: list[Any] = [now]
+                if only_id is not None:
+                    query += " AND id = ?"
+                    params.append(only_id)
+                query += " ORDER BY created_at LIMIT 1"
+                row = conn.execute(query, params).fetchone()
                 if row is None:
                     raise _Abort()
                 completed = conn.execute(
@@ -903,18 +914,21 @@ def _make_progress(settings: Settings, job_id: str, step_index: int, worker_id: 
 
 def report_from_steps(job: dict[str, Any], steps: list[dict[str, Any]], reason: str | None) -> dict[str, Any]:
     by_index = {int(step["step_index"]): step for step in steps}
-    step4 = by_index.get(4)
-    output = step4.get("output") if step4 else None
+    chosen = by_index.get(4)
+    if chosen is None and reason is None and by_index:
+        chosen = by_index[max(by_index)]
+    output = chosen.get("output") if chosen else None
     if (
         reason is None
-        and step4
-        and step4["status"] == "completed"
+        and chosen
+        and chosen["status"] == "completed"
         and isinstance(output, dict)
         and "summary" in output
     ):
         report = dict(output)
         report["mode"] = job["mode"]
-        report.setdefault("simulated", job["mode"] == "demo")
+        if "simulated" not in report:
+            report["simulated"] = job["mode"] == "demo" and not (job.get("config") or {}).get("workflow")
         report["halted"] = False
         return report
     return _partial_report(job, steps, reason)

@@ -26,6 +26,32 @@ Other presets:
 
 `./scripts/test.sh` runs the backend suite, including a real two-process failover.
 
+## Use it with your own AI agent
+
+The four-step Web Research Agent is the built-in demo. You can plug in your own agent by writing each step as a plain Python function and registering those functions on a workflow. Checkpointing, heartbeats, crash recovery, retries, budget caps, and replay then apply to that workflow the same way they apply to the demo.
+
+Run this from the `backend` directory (`PYTHONPATH` is the current directory there):
+
+```python
+from app.workflow import Workflow
+
+digest = Workflow("digest")
+@digest.step
+def fetch_data(ctx):
+    return {"rows": ["alpha", "beta", ctx.topic]}
+
+@digest.step
+def analyze(ctx):
+    return {"count": len(ctx.prior[1]["rows"])}
+
+@digest.step
+def send_summary(ctx):
+    return {"summary": f"{ctx.prior[2]['count']} rows ready"}
+print(digest.run("weekly metrics")["status"])
+```
+
+Earlier steps are available as `ctx.prior[1]`, `ctx.prior[2]`, and so on. A finished step is not run again. Import the module that defines the workflow in the worker process when you want the pool to resume it after a crash.
+
 ## Architecture
 
 ```mermaid
@@ -103,4 +129,4 @@ scripts        ./scripts/demo.sh and ./scripts/test.sh
 ./scripts/test.sh
 ```
 
-The suite covers checkpoint skip after a crash, a real SIGKILL failover across two processes, token and cost caps, the step cap, retry then dead-letter, replay, SSRF rejection, security headers, rate limiting, and that an API key is not stored.
+The suite covers checkpoint skip after a crash, a real SIGKILL failover across two processes, a custom 3-step workflow, token and cost caps, the step cap, retry then dead-letter, replay, SSRF rejection, security headers, rate limiting, and that an API key is not stored.

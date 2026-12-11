@@ -6,9 +6,9 @@ import os
 import re
 import threading
 
-from app.agent import make_agent
 from app.db import init_db
 from app.engine import claim_job, clear_assignment, heartbeat, process_job
+from app.workflow import resolve_agent
 from app.security import redact
 from app.settings import Settings
 
@@ -57,7 +57,7 @@ def run(worker_id: str) -> None:
         with lock:
             state["job_id"] = job["id"]
         try:
-            agent = make_agent(str(job["mode"]), settings)
+            agent = resolve_agent(job, settings)
             outcome = process_job(settings, job["id"], worker_id, pid, agent)
             log.info("%s job %s -> %s", worker_id, job["id"], outcome)
         except Exception:
