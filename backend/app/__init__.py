@@ -1,0 +1,1 @@
+"""Crashproof research runner."""

@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import init_db
+from app.main import create_app
+from app.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def _no_live_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
+@pytest.fixture()
+def settings(tmp_path) -> Settings:
+    cfg = Settings(
+        database_path=tmp_path / "crashproof.db",
+        workers_enabled=False,
+        demo_beat_seconds=0,
+        backoff_base_seconds=0,
+        backoff_max_seconds=0,
+        lease_seconds=30,
+        heartbeat_interval=5,
+        rate_limit=40,
+        max_attempts=3,
+    )
+    init_db(cfg)
+    return cfg
+
+
+@pytest.fixture()
+def client(settings: Settings):
+    app = create_app(settings)
+    with TestClient(app) as test_client:
+        yield test_client
