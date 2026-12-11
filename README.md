@@ -12,6 +12,16 @@ Demo mode is the default. It needs no API key. Live mode is optional.
 
 Open [http://localhost:8000](http://localhost:8000). There is no login.
 
+### Free deploy on Render
+
+Use a **Web Service** from this repo. Set the language to Python and pin **3.12** (the repo includes `runtime.txt`).
+
+- **Build command:** `./scripts/render-build.sh`
+- **Start command:** `./scripts/render-start.sh`
+- Leave environment variables empty for Demo mode.
+
+Free instances sleep when idle and do not keep a disk, so jobs reset after sleep. That is enough for a portfolio click-through.
+
 Try the crash:
 
 1. Leave the preset on **Full run** and press **Start job**.
