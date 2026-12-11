@@ -199,7 +199,13 @@ class Supervisor:
             for worker_id, proc in items:
                 if proc.poll() is None or self._stop.is_set():
                     continue
-                self._note_exit(worker_id, proc.returncode)
+                code = proc.returncode
+                # Drop the dead handle once so we do not spam exit events every tick.
+                with self._lock:
+                    current = self.procs.get(worker_id)
+                    if current is proc:
+                        self.procs.pop(worker_id, None)
+                self._note_exit(worker_id, code)
                 if self._stop.is_set():
                     return
                 # Intentional Kill Worker waits for a manual Spawn click.
