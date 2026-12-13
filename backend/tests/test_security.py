@@ -106,12 +106,12 @@ def test_security_headers_and_health(client):
 
 def test_input_validation(client):
     assert client.post("/api/jobs", json={"topic": "ab"}).status_code == 422
-    assert client.post("/api/jobs", json={"topic": "x" * 250}).status_code == 422
+    assert client.post("/api/jobs", json={"topic": "x" * 4001}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "max_steps": 0}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "max_steps": 9}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "token_budget": 10}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "cost_budget_usd": 0}).status_code == 422
-    assert client.post("/api/jobs", json={"topic": "bad\nline"}).status_code == 422
+    assert client.post("/api/jobs", json={"topic": "valid topic", "agent": "nope"}).status_code == 422
     extra = client.post("/api/jobs", json={"topic": "valid topic", "api_key": "sk-nope"})
     assert extra.status_code == 422
     live = client.post("/api/jobs", json={"topic": "valid topic", "mode": "live"})

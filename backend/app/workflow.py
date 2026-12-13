@@ -99,13 +99,18 @@ class MissingWorkflow:
 
 
 def resolve_agent(job: dict[str, Any], settings: Settings):
-    """Use a registered workflow when the job asks for one, otherwise the research agent."""
-    name = (job.get("config") or {}).get("workflow")
-    if not name:
+    """Resolve research, LangGraph meeting-notes, or a registered workflow agent."""
+    config = job.get("config") or {}
+    agent_name = config.get("agent") or config.get("workflow")
+    if not agent_name or agent_name == "research":
         from app.agent import make_agent
 
         return make_agent(str(job["mode"]), settings)
-    flow = REGISTRY.get(str(name))
+    if agent_name == "meeting_notes":
+        from app.agents.meeting_notes import MeetingNotesAgent
+
+        return MeetingNotesAgent(settings, mode=str(job["mode"]))
+    flow = REGISTRY.get(str(agent_name))
     if flow is None:
-        return MissingWorkflow(str(name))
+        return MissingWorkflow(str(agent_name))
     return flow.agent()

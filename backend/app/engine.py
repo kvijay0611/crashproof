@@ -5,7 +5,7 @@ import time
 import uuid
 from typing import Any
 
-from app import clock
+from app import bus, clock
 from app.db import connection, init_db, transaction
 from app.errors import CrashInterrupt, JobBusy, LostLease, StepAlreadyDone
 from app.protocol import ResearchAgent, StepContext, StepResult
@@ -68,6 +68,14 @@ def create_job(
                     VALUES (?, ?, ?, 'pending')
                     """,
                     (job_id, index, name),
+                )
+                bus.emit(
+                    conn,
+                    kind=bus.TASK_QUEUED,
+                    message=f"Task queued · {name}",
+                    job_id=job_id,
+                    step_index=index,
+                    payload={"task": name},
                 )
             _event(conn, job_id, None, "job.created", f"Queued “{topic[:80]}” ({mode})")
     return get_job(settings, job_id)
@@ -500,7 +508,7 @@ def begin_step(
             if not _lease_ok(job, worker_id, pid, now):
                 raise LostLease()
             step = conn.execute(
-                "SELECT status, attempt_count FROM steps WHERE job_id = ? AND step_index = ?",
+                "SELECT status, attempt_count, name FROM steps WHERE job_id = ? AND step_index = ?",
                 (job_id, step_index),
             ).fetchone()
             if step is None:
@@ -542,8 +550,16 @@ def begin_step(
                 """,
                 (job_id, step_index, now, worker_id),
             )
-            name = STEP_NAMES.get(step_index, f"Step {step_index}")
-            _event(conn, job_id, worker_id, "step.started", f"{name} · attempt {attempt}")
+            name = step["name"] or STEP_NAMES.get(step_index, f"Step {step_index}")
+            bus.emit(
+                conn,
+                kind=bus.TASK_STARTED,
+                message=f"Task started · {name} · attempt {attempt}",
+                job_id=job_id,
+                worker_id=worker_id,
+                step_index=step_index,
+                payload={"task": name, "attempt": attempt},
+            )
     return attempt
 
 
@@ -594,14 +610,38 @@ def complete_step(
                 )
                 if cur.rowcount != 1:
                     raise _Abort()
-                name = STEP_NAMES.get(step_index, f"Step {step_index}")
-                _event(
+                step = conn.execute(
+                    "SELECT name FROM steps WHERE job_id = ? AND step_index = ?",
+                    (job_id, step_index),
+                ).fetchone()
+                name = (step["name"] if step else None) or STEP_NAMES.get(step_index, f"Step {step_index}")
+                bus.emit(
                     conn,
-                    job_id,
-                    worker_id,
-                    "step.completed",
-                    f"{name} checkpointed · {tokens} tokens",
+                    kind=bus.TASK_COMPLETED,
+                    message=f"Task result · {name} checkpointed · {tokens} tokens",
+                    job_id=job_id,
+                    worker_id=worker_id,
+                    step_index=step_index,
+                    payload={"task": name, "tokens": tokens, "cost_micro_usd": cost},
                 )
+                nxt = conn.execute(
+                    """
+                    SELECT step_index, name FROM steps
+                    WHERE job_id = ? AND status != 'completed'
+                    ORDER BY step_index LIMIT 1
+                    """,
+                    (job_id,),
+                ).fetchone()
+                if nxt is not None:
+                    bus.emit(
+                        conn,
+                        kind=bus.RUN_ADVANCED,
+                        message=f"Master advanced · next task {nxt['name']}",
+                        job_id=job_id,
+                        worker_id=worker_id,
+                        step_index=int(nxt["step_index"]),
+                        payload={"next_task": nxt["name"]},
+                    )
     except _Abort:
         return False
     return True

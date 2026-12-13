@@ -36,9 +36,18 @@ Other presets:
 
 `./scripts/test.sh` runs the backend suite, including a real two-process failover.
 
+## How the task bus works
+
+Each step is a task. Creating a job emits `task.queued`. A worker emits `task.started`, then `task.completed` with the checkpointed result. The master then emits `run.advanced` and the next incomplete task can run. That is the same shape as a Kafka job/result loop, implemented here on SQLite so the free demo stays simple.
+
+## Agents
+
+- **Research agent** — built-in 4-step demo (synthetic in Demo mode).
+- **Meeting-notes agent** — a LangGraph graph (`parse_notes` → `extract_actions` → `draft_followup`). Each node is one durable task on the same runner. Pick it in the dashboard.
+
 ## Use it with your own AI agent
 
-The four-step Web Research Agent is the built-in demo. You can plug in your own agent by writing each step as a plain Python function and registering those functions on a workflow. Checkpointing, heartbeats, crash recovery, retries, budget caps, and replay then apply to that workflow the same way they apply to the demo.
+You can also plug in your own agent by writing each step as a plain Python function and registering those functions on a workflow. Checkpointing, heartbeats, crash recovery, retries, budget caps, and replay then apply the same way.
 
 Run this from the `backend` directory (`PYTHONPATH` is the current directory there):
 

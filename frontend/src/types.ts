@@ -1,6 +1,7 @@
 export type StepStatus = "pending" | "running" | "completed" | "failed"
 export type JobStatus = "pending" | "running" | "completed" | "halted" | "dead_letter"
 export type Mode = "demo" | "live"
+export type AgentKind = "research" | "meeting_notes"
 
 export interface StepSummary {
   step_index: number
@@ -137,6 +138,7 @@ export interface Snapshot {
 export interface CreateJobInput {
   topic: string
   mode: Mode
+  agent: AgentKind
   max_steps: number
   token_budget: number
   cost_budget_usd: number

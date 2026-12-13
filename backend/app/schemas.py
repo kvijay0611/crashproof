@@ -8,8 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class CreateJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    topic: str = Field(max_length=400)
+    topic: str = Field(min_length=3, max_length=4000)
     mode: Literal["demo", "live"] = "demo"
+    agent: Literal["research", "meeting_notes"] = "research"
     max_steps: int = Field(default=4, ge=1, le=4)
     token_budget: int = Field(default=20_000, ge=200, le=200_000)
     cost_budget_usd: float = Field(default=1.0, ge=0.01, le=25)
@@ -17,13 +18,14 @@ class CreateJobRequest(BaseModel):
     @field_validator("topic")
     @classmethod
     def clean_topic(cls, value: str) -> str:
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        if any((ord(ch) < 32 and ch not in "\n\t") or ord(ch) == 127 for ch in value):
             raise ValueError("must not contain control characters")
-        cleaned = " ".join(value.split())
+        # Keep newlines for meeting notes; collapse only horizontal whitespace runs.
+        cleaned = "\n".join(" ".join(line.split()) for line in value.splitlines()).strip()
         if len(cleaned) < 3:
             raise ValueError("must be at least 3 characters")
-        if len(cleaned) > 200:
-            raise ValueError("must be at most 200 characters")
+        if len(cleaned) > 4000:
+            raise ValueError("must be at most 4000 characters")
         return cleaned
 
 

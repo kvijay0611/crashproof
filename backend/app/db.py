@@ -84,9 +84,21 @@ CREATE TABLE IF NOT EXISTS dead_letters (
     created_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS task_bus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT,
+    worker_id TEXT,
+    step_index INTEGER,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_claim ON jobs (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_id ON events (id);
 CREATE INDEX IF NOT EXISTS idx_dlq_id ON dead_letters (id);
+CREATE INDEX IF NOT EXISTS idx_task_bus_id ON task_bus (id);
 """
 
 

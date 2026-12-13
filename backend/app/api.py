@@ -7,6 +7,8 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from app.agents.meeting_notes import STEP_DEFS as MEETING_STEPS
+from app.bus import list_bus
 from app.engine import (
     build_snapshot,
     clear_history,
@@ -79,6 +81,11 @@ def dlq(request: Request) -> dict:
     return {"dead_letters": list_dead_letters(_settings(request))}
 
 
+@router.get("/bus")
+def task_bus(request: Request, limit: int = 40) -> dict:
+    return {"events": list_bus(_settings(request), limit)}
+
+
 @router.post("/jobs", status_code=201)
 def post_job(body: CreateJobRequest, request: Request, _: None = Depends(enforce_rate_limit)) -> dict:
     settings = _settings(request)
@@ -87,13 +94,23 @@ def post_job(body: CreateJobRequest, request: Request, _: None = Depends(enforce
             status_code=400,
             detail="Live mode needs OPENAI_API_KEY on the server. Demo mode runs without a key.",
         )
+    config = {"agent": body.agent}
+    steps = None
+    max_steps = body.max_steps
+    if body.agent == "meeting_notes":
+        steps = [(index, name) for index, name, _summary in MEETING_STEPS]
+        max_steps = min(body.max_steps, len(steps))
+        steps = steps[:max_steps]
+        config["workflow"] = "meeting_notes"
     job = create_job(
         settings,
         topic=body.topic,
         mode=body.mode,
-        max_steps=body.max_steps,
+        max_steps=max_steps,
         token_budget=body.token_budget,
         cost_budget_micro_usd=int(round(body.cost_budget_usd * 1_000_000)),
+        steps=steps,
+        config=config,
     )
     return public_job_detail(settings, job["id"])
 
