@@ -48,10 +48,16 @@ class Settings:
     port: int = 8000
     max_fetch_bytes: int = 500_000
     fetch_timeout_seconds: float = 8.0
+    kafka_bootstrap: str = "127.0.0.1:9092"
+    kafka_tasks_topic: str = "crashproof.tasks"
+    kafka_results_topic: str = "crashproof.results"
+    kafka_worker_group: str = "crashproof-workers"
+    kafka_orchestrator_group: str = "crashproof-orchestrator"
+    test_model: bool = False
 
     @property
     def live_available(self) -> bool:
-        return bool(os.environ.get("OPENAI_API_KEY", "").strip())
+        return self.test_model or bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
     @staticmethod
     def from_env() -> Settings:
@@ -80,4 +86,17 @@ class Settings:
             port=_int("PORT", 8000),
             max_fetch_bytes=max(1024, _int("MAX_FETCH_BYTES", 500_000)),
             fetch_timeout_seconds=_float("FETCH_TIMEOUT_SECONDS", 8.0),
+            kafka_bootstrap=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092").strip()
+            or "127.0.0.1:9092",
+            kafka_tasks_topic=os.environ.get("KAFKA_TASKS_TOPIC", "crashproof.tasks").strip()
+            or "crashproof.tasks",
+            kafka_results_topic=os.environ.get("KAFKA_RESULTS_TOPIC", "crashproof.results").strip()
+            or "crashproof.results",
+            kafka_worker_group=os.environ.get("KAFKA_WORKER_GROUP", "crashproof-workers").strip()
+            or "crashproof-workers",
+            kafka_orchestrator_group=os.environ.get(
+                "KAFKA_ORCHESTRATOR_GROUP", "crashproof-orchestrator"
+            ).strip()
+            or "crashproof-orchestrator",
+            test_model=_flag("CRASHPROOF_TEST_MODEL"),
         )

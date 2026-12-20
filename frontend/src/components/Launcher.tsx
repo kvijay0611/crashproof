@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { useDashboard } from "../dashboard"
-import type { AgentKind, Mode } from "../types"
 
-const RESEARCH_EXAMPLES: Array<[string, string]> = [
+const EXAMPLES: Array<[string, string]> = [
   ["WAL crashes", "How write-ahead logging makes SQLite survive crashes"],
   ["Grid batteries", "What limits solid-state batteries for grid storage"],
   ["CrowdStrike", "Why the 2024 CrowdStrike outage spread so fast"],
@@ -10,43 +9,23 @@ const RESEARCH_EXAMPLES: Array<[string, string]> = [
   ["Heartbeat leases", "How heartbeat leases prevent split-brain workers"],
 ]
 
-const MEETING_EXAMPLE = `Launch sync
-Alex will ship the dashboard by Friday.
-Priya will review the API contract.
-When do we freeze the release?`
-
 type Preset = "full" | "tight" | "cap"
 
 export function Launcher() {
   const { snapshot, startJob, starting } = useDashboard()
-  const liveAvailable = snapshot?.meta.live_available ?? false
-  const [agent, setAgent] = useState<AgentKind>("research")
-  const [topic, setTopic] = useState(RESEARCH_EXAMPLES[0][1])
-  const [mode, setMode] = useState<Mode>("demo")
+  const modelReady = snapshot?.meta.live_available ?? false
+  const [topic, setTopic] = useState(EXAMPLES[0][1])
   const [maxSteps, setMaxSteps] = useState(4)
   const [tokenBudget, setTokenBudget] = useState(20000)
   const [cost, setCost] = useState(1)
 
-  function selectAgent(next: AgentKind) {
-    setAgent(next)
-    if (next === "meeting_notes") {
-      setTopic(MEETING_EXAMPLE)
-      setMaxSteps(3)
-      setTokenBudget(20000)
-      setCost(1)
-    } else {
-      setTopic(RESEARCH_EXAMPLES[0][1])
-      setMaxSteps(4)
-    }
-  }
-
   function applyPreset(preset: Preset) {
     if (preset === "full") {
-      setMaxSteps(agent === "meeting_notes" ? 3 : 4)
+      setMaxSteps(4)
       setTokenBudget(20000)
       setCost(1)
     } else if (preset === "tight") {
-      setMaxSteps(agent === "meeting_notes" ? 3 : 4)
+      setMaxSteps(4)
       setTokenBudget(1500)
       setCost(0.05)
     } else {
@@ -60,68 +39,45 @@ export function Launcher() {
     event.preventDefault()
     await startJob({
       topic,
-      mode,
-      agent,
+      mode: "live",
+      agent: "research",
       max_steps: maxSteps,
       token_budget: tokenBudget,
       cost_budget_usd: cost,
     })
   }
 
-  const stepChoices = agent === "meeting_notes" ? [1, 2, 3] : [1, 2, 3, 4]
-
   return (
     <section className="panel p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-base font-medium">Job launcher</h2>
-        <span className="kicker">{agent === "meeting_notes" ? "langgraph" : "research"}</span>
+        <span className="kicker">langgraph</span>
       </div>
       <form className="mt-3 grid min-w-0 gap-3" onSubmit={onSubmit}>
-        <div className="flex flex-wrap gap-1">
-          <button type="button" className="btn" aria-pressed={agent === "research"} onClick={() => selectAgent("research")}>
-            Research agent
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-pressed={agent === "meeting_notes"}
-            onClick={() => selectAgent("meeting_notes")}
-          >
-            Meeting-notes agent
-          </button>
-        </div>
         <label className="grid gap-1">
-          <span className="kicker">{agent === "meeting_notes" ? "Meeting notes" : "Topic"}</span>
+          <span className="kicker">Topic</span>
           <textarea
             className="area"
-            rows={agent === "meeting_notes" ? 5 : 2}
+            rows={2}
             value={topic}
-            maxLength={4000}
+            maxLength={200}
             onChange={(event) => setTopic(event.target.value)}
-            placeholder={
-              agent === "meeting_notes" ? "Paste messy meeting notes…" : "What should the agent research?"
-            }
+            placeholder="What should the agent research?"
           />
         </label>
-        {agent === "research" ? (
-          <div className="flex flex-wrap gap-1.5">
-            {RESEARCH_EXAMPLES.map(([label, example]) => (
-              <button
-                key={example}
-                type="button"
-                className="chip"
-                aria-pressed={topic === example}
-                onClick={() => setTopic(example)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-[var(--muted)]">
-            LangGraph runs three durable tasks: parse notes → extract actions → draft follow-up. Kill a worker mid-way and the next one continues from the last checkpoint.
-          </p>
-        )}
+        <div className="flex flex-wrap gap-1.5">
+          {EXAMPLES.map(([label, example]) => (
+            <button
+              key={example}
+              type="button"
+              className="chip"
+              aria-pressed={topic === example}
+              onClick={() => setTopic(example)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className="btn" onClick={() => applyPreset("full")}>
             Full run
@@ -135,9 +91,9 @@ export function Launcher() {
         </div>
         <div className="grid gap-2">
           <div className="grid gap-1">
-            <span className="kicker">Step cap · stop after this many tasks</span>
+            <span className="kicker">Step cap · stop after this many nodes</span>
             <div className="flex gap-1">
-              {stepChoices.map((count) => (
+              {[1, 2, 3, 4].map((count) => (
                 <button
                   key={count}
                   type="button"
@@ -149,6 +105,9 @@ export function Launcher() {
                 </button>
               ))}
             </div>
+            <p className="text-sm text-[var(--muted)]">
+              Each node is a Kafka task. A finished node is checkpointed and is not run again.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="grid gap-1">
@@ -176,32 +135,15 @@ export function Launcher() {
             </label>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1">
-            <button type="button" className="btn" aria-pressed={mode === "demo"} onClick={() => setMode("demo")}>
-              Demo
-            </button>
-            <button
-              type="button"
-              className="btn"
-              aria-pressed={mode === "live"}
-              disabled={!liveAvailable}
-              title={liveAvailable ? "Use the configured model" : "Set OPENAI_API_KEY on the server"}
-              onClick={() => setMode("live")}
-            >
-              Live
-            </button>
-          </div>
-          <button className="btn-primary" type="submit" disabled={starting || topic.trim().length < 3}>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <button className="btn-primary" type="submit" disabled={starting || !modelReady || topic.trim().length < 3}>
             {starting ? "Starting" : "Start job"}
           </button>
         </div>
         <p className="text-sm text-[var(--muted)]">
-          {agent === "meeting_notes"
-            ? "Custom agent on a LangGraph task graph. Results travel task → bus → next task."
-            : liveAvailable
-              ? "Live mode fetches public pages and calls the configured model."
-              : "Demo research uses synthetic sources. No API key required."}
+          {modelReady
+            ? "One LangGraph research agent. Search and read use public pages. Extract and write call the server model."
+            : "Set OPENAI_API_KEY on the server. Viewers do not paste a key."}
         </p>
       </form>
     </section>

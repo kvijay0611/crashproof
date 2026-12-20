@@ -9,7 +9,7 @@ from app.settings import Settings
 def make_job(settings: Settings, **overrides) -> dict:
     params = {
         "topic": "How write-ahead logging survives a crash",
-        "mode": "demo",
+        "mode": "live",
         "max_steps": 4,
         "token_budget": 20_000,
         "cost_budget_micro_usd": 1_000_000,

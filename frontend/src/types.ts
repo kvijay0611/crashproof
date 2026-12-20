@@ -1,7 +1,7 @@
 export type StepStatus = "pending" | "running" | "completed" | "failed"
 export type JobStatus = "pending" | "running" | "completed" | "halted" | "dead_letter"
-export type Mode = "demo" | "live"
-export type AgentKind = "research" | "meeting_notes"
+export type Mode = "live"
+export type AgentKind = "research"
 
 export interface StepSummary {
   step_index: number
@@ -128,6 +128,7 @@ export interface Snapshot {
     heartbeat_interval: number
     worker_count: number
     demo_beat_seconds: number
+    kafka_bootstrap?: string
   }
   workers: WorkerInfo[]
   jobs: JobSummary[]

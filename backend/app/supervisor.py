@@ -55,6 +55,13 @@ class Supervisor:
         env["FETCH_TIMEOUT_SECONDS"] = str(self.settings.fetch_timeout_seconds)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONPATH"] = str(BACKEND_ROOT)
+        env["KAFKA_BOOTSTRAP_SERVERS"] = self.settings.kafka_bootstrap
+        env["KAFKA_TASKS_TOPIC"] = self.settings.kafka_tasks_topic
+        env["KAFKA_RESULTS_TOPIC"] = self.settings.kafka_results_topic
+        env["KAFKA_WORKER_GROUP"] = self.settings.kafka_worker_group
+        env["KAFKA_ORCHESTRATOR_GROUP"] = self.settings.kafka_orchestrator_group
+        if self.settings.test_model:
+            env["CRASHPROOF_TEST_MODEL"] = "1"
         env.pop("CRASHPROOF_DISABLE_WORKERS", None)
         proc = subprocess.Popen(
             [sys.executable, "-m", "app.worker", "--id", worker_id],

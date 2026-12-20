@@ -376,14 +376,47 @@ def replay_job(settings: Settings, job_id: str, from_step: int, instructions: st
     return get_job(settings, job_id)
 
 
+def release_lease(settings: Settings, job_id: str, worker_id: str, pid: int) -> None:
+    """Drop ownership after one checkpointed node so the next Kafka task can be claimed."""
+    now = clock.now()
+    with connection(settings) as conn:
+        with transaction(conn):
+            conn.execute(
+                """
+                UPDATE jobs
+                SET worker_id = NULL,
+                    owner_pid = NULL,
+                    lease_expires_at = NULL,
+                    updated_at = ?
+                WHERE id = ? AND worker_id = ? AND owner_pid = ? AND status = 'running'
+                """,
+                (now, job_id, worker_id, pid),
+            )
+            conn.execute(
+                """
+                UPDATE workers
+                SET current_job_id = NULL, current_step = NULL
+                WHERE id = ? AND pid = ?
+                """,
+                (worker_id, pid),
+            )
+
+
 def process_job(
     settings: Settings,
     job_id: str,
     worker_id: str,
     pid: int,
     agent: ResearchAgent,
+    *,
+    once: bool = False,
 ) -> str:
-    """Run every step that does not already have a checkpoint."""
+    """Run every step that does not already have a checkpoint.
+
+    When once=True, run only the next unfinished node, then release the lease
+    so the orchestrator can publish the following Kafka task.
+    """
+    ran = 0
     while True:
         if not still_owner(settings, job_id, worker_id, pid):
             return "lost"
@@ -475,6 +508,17 @@ def process_job(
             if not saved:
                 return "lost"
             break
+        ran += 1
+        if once:
+            steps = list_steps(settings, job_id)
+            remaining = next((step for step in steps if step["status"] != "completed"), None)
+            if remaining is None:
+                return _try_finish(settings, job_id, worker_id, pid)
+            job = get_job(settings, job_id)
+            if int(remaining["step_index"]) > int(job["max_steps"]):
+                return _try_halt(settings, job_id, worker_id, pid, "step_cap")
+            release_lease(settings, job_id, worker_id, pid)
+            return "advanced"
 
 
 def still_owner(settings: Settings, job_id: str, worker_id: str, pid: int) -> bool:
@@ -694,6 +738,7 @@ def build_snapshot(settings: Settings) -> dict[str, Any]:
         "meta": {
             "live_available": settings.live_available,
             "model": settings.openai_model if settings.live_available else None,
+            "kafka_bootstrap": settings.kafka_bootstrap,
             "lease_seconds": settings.lease_seconds,
             "heartbeat_interval": settings.heartbeat_interval,
             "worker_count": settings.worker_count,
@@ -1006,7 +1051,7 @@ def report_from_steps(job: dict[str, Any], steps: list[dict[str, Any]], reason: 
         report = dict(output)
         report["mode"] = job["mode"]
         if "simulated" not in report:
-            report["simulated"] = job["mode"] == "demo" and not (job.get("config") or {}).get("workflow")
+            report["simulated"] = False
         report["halted"] = False
         return report
     return _partial_report(job, steps, reason)

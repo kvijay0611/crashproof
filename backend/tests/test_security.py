@@ -106,7 +106,7 @@ def test_security_headers_and_health(client):
 
 def test_input_validation(client):
     assert client.post("/api/jobs", json={"topic": "ab"}).status_code == 422
-    assert client.post("/api/jobs", json={"topic": "x" * 4001}).status_code == 422
+    assert client.post("/api/jobs", json={"topic": "x" * 201}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "max_steps": 0}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "max_steps": 9}).status_code == 422
     assert client.post("/api/jobs", json={"topic": "valid topic", "token_budget": 10}).status_code == 422
@@ -114,13 +114,13 @@ def test_input_validation(client):
     assert client.post("/api/jobs", json={"topic": "valid topic", "agent": "nope"}).status_code == 422
     extra = client.post("/api/jobs", json={"topic": "valid topic", "api_key": "sk-nope"})
     assert extra.status_code == 422
-    live = client.post("/api/jobs", json={"topic": "valid topic", "mode": "live"})
-    assert live.status_code == 400
+    demo = client.post("/api/jobs", json={"topic": "valid topic", "mode": "demo"})
+    assert demo.status_code == 422
 
 
 def test_sql_injection_topic_is_stored_as_data(client):
     topic = "'; DROP TABLE jobs; --"
-    response = client.post("/api/jobs", json={"topic": topic, "mode": "demo"})
+    response = client.post("/api/jobs", json={"topic": topic})
     assert response.status_code == 201
     assert response.json()["topic"] == topic
     settings = client.app.state.settings
@@ -146,6 +146,8 @@ def test_rate_limit(tmp_path):
         workers_enabled=False,
         rate_limit=2,
         rate_window_seconds=60,
+        test_model=True,
+        kafka_bootstrap="127.0.0.1:9092",
     )
     app = create_app(settings)
     with TestClient(app) as client:

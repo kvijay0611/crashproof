@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import router
 from app.db import init_db
+from app.kafka_bus import ensure_topics
+from app.orchestrator import Orchestrator
 from app.security import SecurityHeadersMiddleware, redact
 from app.settings import Settings
 from app.supervisor import Supervisor
@@ -36,7 +38,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.getLogger().addFilter(_Redact())
         init_db(settings)
         supervisor = None
+        orchestrator = None
+        try:
+            ensure_topics(settings)
+        except Exception:
+            log.exception("Kafka topics are not ready yet")
         if settings.workers_enabled:
+            orchestrator = Orchestrator(settings)
+            orchestrator.start()
+            app.state.orchestrator = orchestrator
             supervisor = Supervisor(settings)
             supervisor.start()
             app.state.supervisor = supervisor
@@ -44,6 +54,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if supervisor is not None:
             supervisor.stop()
             app.state.supervisor = None
+        if orchestrator is not None:
+            orchestrator.stop()
+            app.state.orchestrator = None
 
     app = FastAPI(title="Crashproof", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     if settings.cors_origins:
@@ -60,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
     app.state.supervisor = None
+    app.state.orchestrator = None
     app.include_router(router)
 
     @app.exception_handler(RequestValidationError)

@@ -70,7 +70,7 @@ export function Pipeline() {
           <div className="flex flex-wrap items-start justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="kicker">
-                {job.mode} · step cap {job.max_steps} of 4
+                step cap {job.max_steps} of 4
               </p>
               <h2 className="mt-1 text-lg font-medium leading-snug">{job.topic}</h2>
               <div className="mt-2 flex flex-wrap items-center gap-2">

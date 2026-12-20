@@ -265,7 +265,7 @@ export function App() {
             <Inspector />
             <ActivityLog />
           </div>
-          <p className="kicker mt-4">SQLite WAL · two workers · checkpoint after every step · demo sources are synthetic</p>
+          <p className="kicker mt-4">Kafka tasks · SQLite checkpoints · two workers · finished nodes are not re-run</p>
         </main>
       </div>
     </DashboardContext.Provider>

@@ -7,8 +7,6 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from app.agents.meeting_notes import STEP_DEFS as MEETING_STEPS
-from app.bus import list_bus
 from app.engine import (
     build_snapshot,
     clear_history,
@@ -18,6 +16,8 @@ from app.engine import (
     public_job_detail,
     replay_job,
 )
+from app.kafka_bus import kafka_ready, publish_task
+from app.steps import STEP_NAMES
 from app.errors import JobBusy, WorkerUnavailable
 from app.schemas import CreateJobRequest, ReplayRequest
 from app.security import enforce_rate_limit
@@ -40,7 +40,12 @@ def _job_or_404(job_id: str) -> str:
 @router.get("/health")
 def health(request: Request) -> dict:
     settings = _settings(request)
-    return {"ok": True, "live_available": settings.live_available, "workers_enabled": settings.workers_enabled}
+    return {
+        "ok": True,
+        "live_available": settings.live_available,
+        "kafka_ready": kafka_ready(settings),
+        "workers_enabled": settings.workers_enabled,
+    }
 
 
 @router.get("/snapshot")
@@ -81,37 +86,26 @@ def dlq(request: Request) -> dict:
     return {"dead_letters": list_dead_letters(_settings(request))}
 
 
-@router.get("/bus")
-def task_bus(request: Request, limit: int = 40) -> dict:
-    return {"events": list_bus(_settings(request), limit)}
-
-
 @router.post("/jobs", status_code=201)
 def post_job(body: CreateJobRequest, request: Request, _: None = Depends(enforce_rate_limit)) -> dict:
     settings = _settings(request)
-    if body.mode == "live" and not settings.live_available:
+    if not settings.live_available:
         raise HTTPException(
             status_code=400,
-            detail="Live mode needs OPENAI_API_KEY on the server. Demo mode runs without a key.",
+            detail="The server needs OPENAI_API_KEY so the LangGraph agent can run.",
         )
-    config = {"agent": body.agent}
-    steps = None
-    max_steps = body.max_steps
-    if body.agent == "meeting_notes":
-        steps = [(index, name) for index, name, _summary in MEETING_STEPS]
-        max_steps = min(body.max_steps, len(steps))
-        steps = steps[:max_steps]
-        config["workflow"] = "meeting_notes"
+    if not kafka_ready(settings):
+        raise HTTPException(status_code=503, detail="Kafka is not reachable.")
     job = create_job(
         settings,
         topic=body.topic,
-        mode=body.mode,
-        max_steps=max_steps,
+        mode="live",
+        max_steps=body.max_steps,
         token_budget=body.token_budget,
         cost_budget_micro_usd=int(round(body.cost_budget_usd * 1_000_000)),
-        steps=steps,
-        config=config,
+        config={"agent": "research"},
     )
+    publish_task(settings, job["id"], 1, STEP_NAMES[1])
     return public_job_detail(settings, job["id"])
 
 
@@ -142,7 +136,9 @@ def post_replay(
             status_code=409,
             detail="Job is running on a live lease. Wait for it to finish or for the lease to expire.",
         ) from None
-    return public_job_detail(settings, job_id)
+    job = public_job_detail(settings, job_id)
+    publish_task(settings, job_id, body.from_step, STEP_NAMES.get(body.from_step, f"Step {body.from_step}"))
+    return job
 
 
 @router.post("/workers/{worker_id}/kill")

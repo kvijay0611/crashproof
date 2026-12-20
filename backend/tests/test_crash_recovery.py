@@ -103,6 +103,12 @@ def test_process_failover_does_not_rerun_saved_steps(tmp_path):
         backoff_max_seconds=0.2,
         rate_limit=100,
         max_attempts=3,
+        test_model=True,
+        kafka_bootstrap="127.0.0.1:9092",
+        kafka_tasks_topic="crashproof.tasks.failover",
+        kafka_results_topic="crashproof.results.failover",
+        kafka_worker_group="crashproof-workers-failover",
+        kafka_orchestrator_group="crashproof-orchestrator-failover",
     )
     app = create_app(settings)
     try:
@@ -121,7 +127,6 @@ def test_process_failover_does_not_rerun_saved_steps(tmp_path):
                 "/api/jobs",
                 json={
                     "topic": "How write-ahead logging survives a crash",
-                    "mode": "demo",
                     "max_steps": 4,
                     "token_budget": 20000,
                     "cost_budget_usd": 1,

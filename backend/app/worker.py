@@ -5,12 +5,16 @@ import logging
 import os
 import re
 import threading
+import time
+
+from confluent_kafka import TopicPartition
 
 from app.db import init_db
-from app.engine import claim_job, clear_assignment, heartbeat, process_job
-from app.workflow import resolve_agent
+from app.engine import claim_job, clear_assignment, get_job, heartbeat, list_steps, process_job
+from app.kafka_bus import decode, ensure_topics, make_consumer, publish_result
 from app.security import redact
 from app.settings import Settings
+from app.workflow import resolve_agent
 
 log = logging.getLogger("crashproof.worker")
 
@@ -44,31 +48,97 @@ def run(worker_id: str) -> None:
             stop.wait(max(0.2, settings.heartbeat_interval))
 
     threading.Thread(target=pulse, name=f"{worker_id}-heartbeat", daemon=True).start()
-    while not stop.is_set():
+
+    consumer = None
+    while consumer is None and not stop.is_set():
         try:
-            job = claim_job(settings, worker_id, pid)
+            ensure_topics(settings)
+            consumer = make_consumer(settings, settings.kafka_worker_group, [settings.kafka_tasks_topic])
         except Exception:
-            log.exception("claim failed")
-            stop.wait(0.5)
-            continue
-        if job is None:
-            stop.wait(0.2)
-            continue
+            log.exception("waiting for Kafka")
+            time.sleep(1)
+    if consumer is None:
+        return
+
+    try:
+        while not stop.is_set():
+            message = consumer.poll(0.4)
+            payload = decode(message)
+            if payload is None:
+                continue
+            job_id = str(payload.get("job_id") or "")
+            step_index = int(payload.get("step_index") or 0)
+            if not job_id or step_index < 1:
+                consumer.commit(message, asynchronous=False)
+                continue
+            handled = _handle_task(settings, worker_id, pid, job_id, step_index, state, lock)
+            if handled:
+                consumer.commit(message, asynchronous=False)
+            else:
+                consumer.seek(TopicPartition(message.topic(), message.partition(), message.offset()))
+                time.sleep(0.2)
+    finally:
+        stop.set()
+        consumer.close()
+
+
+def _handle_task(
+    settings: Settings,
+    worker_id: str,
+    pid: int,
+    job_id: str,
+    step_index: int,
+    state: dict[str, str | None],
+    lock: threading.Lock,
+) -> bool:
+    try:
+        job = get_job(settings, job_id)
+    except KeyError:
+        return True
+    if job["status"] in {"completed", "halted", "dead_letter"}:
+        return True
+    steps = list_steps(settings, job_id)
+    current = next((step for step in steps if int(step["step_index"]) == step_index), None)
+    if current is not None and current["status"] == "completed":
+        publish_result(
+            settings,
+            job_id=job_id,
+            step_index=step_index,
+            status="completed",
+            worker_id=worker_id,
+            name=str(current["name"]),
+        )
+        return True
+    claimed = claim_job(settings, worker_id, pid, only_id=job_id)
+    if claimed is None:
+        return False
+    with lock:
+        state["job_id"] = job_id
+    try:
+        agent = resolve_agent(claimed, settings)
+        outcome = process_job(settings, job_id, worker_id, pid, agent, once=True)
+        log.info("%s job %s step %s -> %s", worker_id, job_id, step_index, outcome)
+        if outcome in {"advanced", "completed", "halted", "dead_letter"}:
+            status = "completed" if outcome in {"advanced", "completed"} else outcome
+            publish_result(
+                settings,
+                job_id=job_id,
+                step_index=step_index,
+                status=status,
+                worker_id=worker_id,
+            )
+            return True
+        return False
+    except Exception:
+        log.exception("job %s failed in %s", job_id, worker_id)
+        return False
+    finally:
         with lock:
-            state["job_id"] = job["id"]
+            state["job_id"] = None
         try:
-            agent = resolve_agent(job, settings)
-            outcome = process_job(settings, job["id"], worker_id, pid, agent)
-            log.info("%s job %s -> %s", worker_id, job["id"], outcome)
+            clear_assignment(settings, worker_id, pid)
         except Exception:
-            log.exception("job %s failed in %s", job["id"], worker_id)
-        finally:
-            with lock:
-                state["job_id"] = None
-            try:
-                clear_assignment(settings, worker_id, pid)
-            except Exception:
-                log.exception("could not clear assignment")
+            log.exception("could not clear assignment")
 
 
 def main(argv: list[str] | None = None) -> None:
